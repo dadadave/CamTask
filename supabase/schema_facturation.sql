@@ -54,7 +54,7 @@ insert into public.tarifs (service_id, libelle) values
   ('darp',        'DARP / IRPP'),
   ('dsf',         'DSF'),
   ('contentieux', 'Contentieux fiscal'),
-  ('niu',         'Acquérir son NIU / ACF'),
+  ('niu-acf',     'Acquérir son NIU / ACF'),
   ('audit',       'Faire un audit')
 on conflict (service_id) do update set libelle = excluded.libelle;
 

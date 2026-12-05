@@ -84,7 +84,12 @@ désormais dans **Supabase** (Postgres + Auth + Storage + Realtime).
 
 1. Créer un projet sur [supabase.com](https://supabase.com).
 2. Ouvrir *SQL Editor* et exécuter [`supabase/schema.sql`](supabase/schema.sql)
-   en entier. Le script est idempotent : on peut le relancer.
+   en entier, puis les compléments **dans cet ordre** (chacun redéfinit des
+   fonctions du précédent) : `schema_agents.sql`, `schema_admin.sql`,
+   `schema_paiements.sql`, `schema_facturation.sql`,
+   `schema_type_client.sql`, `schema_garde_demandes.sql`. Les scripts sont
+   idempotents : on peut les relancer, mais jamais `schema.sql` seul après
+   les autres.
 3. *Authentication → Providers → Email* : **désactiver « Confirm email »**.
    L'inscription dépose les pièces justificatives dans la foulée, ce qui exige
    une session immédiate. Avec la confirmation activée, l'utilisateur doit
