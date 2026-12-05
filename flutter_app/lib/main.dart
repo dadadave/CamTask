@@ -12,6 +12,7 @@ import 'pages/agent_dossiers.dart';
 import 'pages/audit.dart';
 import 'pages/auth.dart';
 import 'pages/chat.dart';
+import 'pages/confidentialite.dart';
 import 'pages/conseil_fiscal.dart';
 import 'pages/contentieux.dart';
 import 'pages/darp.dart';
@@ -19,6 +20,7 @@ import 'pages/declarer.dart';
 import 'pages/dsf.dart';
 import 'pages/mes_demandes.dart';
 import 'pages/mes_factures.dart';
+import 'pages/mot_de_passe_oublie.dart';
 import 'pages/niu_acf.dart';
 import 'pages/paiement.dart';
 import 'pages/profil.dart';
@@ -86,6 +88,8 @@ class MonComptable extends StatelessWidget {
         routes: {
           '/accueil': (_) => const PageAccueil(),
           '/auth': (_) => const PageAuth(),
+          '/mot-de-passe-oublie': (_) => const PageMotDePasseOublie(),
+          '/confidentialite': (_) => const PageConfidentialite(),
           '/services': (_) => const PageServices(),
           '/chat': (_) => const PageChat(),
           '/profil': (_) => const PageProfil(),

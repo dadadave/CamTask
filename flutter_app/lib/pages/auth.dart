@@ -295,6 +295,17 @@ class _PageAuthState extends State<PageAuth> {
           masque: true,
           majuscules: false,
         ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            // L'email déjà tapé suit : inutile de le saisir deux fois.
+            onPressed: () => Navigator.of(context).pushNamed(
+              '/mot-de-passe-oublie',
+              arguments: _email.text.trim(),
+            ),
+            child: const Text('Mot de passe oublié ?'),
+          ),
+        ),
       ];
 
   List<Widget> _champsInscription() => [
@@ -400,6 +411,20 @@ class _PageAuthState extends State<PageAuth> {
           ),
           const SizedBox(height: 10),
         ],
+        const SizedBox(height: 6),
+        // Avant de confier une CNI, on doit pouvoir lire ce qu'il en advient.
+        Center(
+          child: TextButton(
+            onPressed: () =>
+                Navigator.of(context).pushNamed('/confidentialite'),
+            child: const Text(
+              'En créant un compte, vous acceptez notre politique de '
+              'confidentialité',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5),
+            ),
+          ),
+        ),
       ];
 }
 

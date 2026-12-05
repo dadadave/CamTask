@@ -87,7 +87,8 @@ désormais dans **Supabase** (Postgres + Auth + Storage + Realtime).
    en entier, puis les compléments **dans cet ordre** (chacun redéfinit des
    fonctions du précédent) : `schema_agents.sql`, `schema_admin.sql`,
    `schema_paiements.sql`, `schema_facturation.sql`,
-   `schema_type_client.sql`, `schema_garde_demandes.sql`. Les scripts sont
+   `schema_type_client.sql`, `schema_garde_demandes.sql`,
+   `schema_suppression_compte.sql`. Les scripts sont
    idempotents : on peut les relancer, mais jamais `schema.sql` seul après
    les autres.
 3. *Authentication → Providers → Email* : **désactiver « Confirm email »**.
@@ -98,6 +99,36 @@ désormais dans **Supabase** (Postgres + Auth + Storage + Realtime).
 
 La clé `anon` est publique par construction : ce sont les policies RLS du
 script SQL qui protègent les données, pas le secret de la clé.
+
+### Mot de passe oublié
+
+L'application envoie un **code** par email (pas un lien, qui demanderait des
+liens profonds Android/iOS). Deux réglages du tableau de bord :
+
+1. *Authentication → Email Templates → Reset Password* : le corps du message
+   doit contenir `{{ .Token }}`, par exemple
+   `<p>Votre code CAM-TAXE : <strong>{{ .Token }}</strong></p>
+   <p>Il expire dans une heure. Si vous n'avez rien demandé, ignorez ce
+   message.</p>`
+2. *Authentication → SMTP Settings* : brancher un vrai service d'envoi
+   (Brevo, Resend…). Le service par défaut de Supabase n'écrit qu'aux
+   membres de l'équipe du projet, à quelques messages par heure : vos
+   clients ne recevraient rien.
+
+### Suppression de compte et confidentialité
+
+*Profil → Supprimer mon compte* efface profil, pièces, dossiers, conversation
+et fichiers ; factures et paiements restent à l'agence, au seul nom du
+client (pièces comptables). Il faut `schema_suppression_compte.sql`. Un
+compte de conseiller ou d'administrateur ne se supprime pas depuis
+l'application.
+
+La politique de confidentialité est dans l'application
+(`flutter_app/lib/data/confidentialite.dart`) et en ligne à
+`/confidentialite.html` (`public/confidentialite.html`) : c'est l'adresse à
+donner à Google Play, pour la politique comme pour la suppression de compte
+(ancre `#suppression`). Les deux textes se modifient ensemble, et les
+mentions entre crochets sont à compléter.
 
 ### Déploiement
 

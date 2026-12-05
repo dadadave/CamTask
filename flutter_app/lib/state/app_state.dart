@@ -205,6 +205,42 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Lève une [ErreurBackend] dont le message est affichable tel quel.
+  Future<void> envoyerCodeReinitialisation(String email) =>
+      _backend.envoyerCodeReinitialisation(email);
+
+  /// Pose le nouveau mot de passe et ouvre la session, comme une connexion.
+  ///
+  /// Lève une [ErreurBackend] dont le message est affichable tel quel.
+  Future<void> reinitialiserMotDePasse({
+    required String email,
+    required String code,
+    required String nouveauMotDePasse,
+  }) async {
+    _compte = await _backend.reinitialiserMotDePasse(
+      email: email,
+      code: code,
+      nouveauMotDePasse: nouveauMotDePasse,
+    );
+    await _chargerContenu();
+    _erreurDemarrage = '';
+    notifyListeners();
+  }
+
+  /// Supprime définitivement le compte, puis vide l'état local.
+  ///
+  /// Lève une [ErreurBackend] dont le message est affichable tel quel ; en
+  /// ce cas le compte est toujours là et l'utilisateur reste connecté.
+  Future<void> supprimerMonCompte() async {
+    await _backend.supprimerMonCompte();
+    _ecoute?.call();
+    _ecoute = null;
+    _compte = null;
+    _demandes = [];
+    _messages = [];
+    notifyListeners();
+  }
+
   Future<void> seDeconnecter() async {
     _ecoute?.call();
     _ecoute = null;

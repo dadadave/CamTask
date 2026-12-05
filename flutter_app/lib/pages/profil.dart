@@ -253,8 +253,63 @@ class _PageProfilState extends State<PageProfil> {
             label: const Text('Se déconnecter'),
           ),
         ),
+
+        // ── Confidentialité et suppression ───────────────────────────
+        //  Exigée par Google Play. Discrète, sous la déconnexion : on ne
+        //  doit pas la toucher par mégarde, mais on doit la trouver.
+        Center(
+          child: TextButton(
+            onPressed: () => _ouvrir('/confidentialite'),
+            child: const Text('Politique de confidentialité'),
+          ),
+        ),
+        // Un compte de l'équipe se retire depuis le tableau de bord : la
+        // base le refuserait de toute façon.
+        if (!etat.estAgent && !etat.estAdmin)
+          Center(
+            child: TextButton(
+              style: TextButton.styleFrom(foregroundColor: Palette.erreur),
+              onPressed: _confirmerSuppression,
+              child: const Text('Supprimer mon compte'),
+            ),
+          ),
+        const SizedBox(height: Espaces.xl),
       ],
     );
+  }
+
+  Future<void> _confirmerSuppression() async {
+    final etat = PorteeApp.of(context);
+    final navigateur = Navigator.of(context);
+    final messager = ScaffoldMessenger.of(context);
+
+    final confirme = await showDialog<bool>(
+      context: context,
+      builder: (_) => const _DialogueSuppression(),
+    );
+    if (confirme != true || !mounted) return;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: Center(
+          child: CircularProgressIndicator(color: Palette.orange),
+        ),
+      ),
+    );
+    try {
+      await etat.supprimerMonCompte();
+      navigateur.pop(); // l'attente
+      messager.showSnackBar(
+        const SnackBar(content: Text('Votre compte a été supprimé.')),
+      );
+      navigateur.pushNamedAndRemoveUntil('/accueil', (r) => false);
+    } on ErreurBackend catch (e) {
+      navigateur.pop();
+      messager.showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   /// Ce qui se lit sous « Mes demandes », sans avoir à ouvrir l'écran.
@@ -321,6 +376,87 @@ class _PageProfilState extends State<PageProfil> {
               ),
             ],
           ),
+        ),
+        Center(
+          child: TextButton(
+            onPressed: () =>
+                Navigator.of(context).pushNamed('/confidentialite'),
+            child: const Text('Politique de confidentialité'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Demande de confirmation avant la suppression du compte.
+///
+/// Il faut taper SUPPRIMER : un simple « OK » se touche par réflexe, et rien
+/// ne se récupère ensuite.
+class _DialogueSuppression extends StatefulWidget {
+  const _DialogueSuppression();
+
+  @override
+  State<_DialogueSuppression> createState() => _DialogueSuppressionState();
+}
+
+class _DialogueSuppressionState extends State<_DialogueSuppression> {
+  static const _mot = 'SUPPRIMER';
+  final _saisie = TextEditingController();
+
+  @override
+  void dispose() {
+    _saisie.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pret = _saisie.text.trim().toUpperCase() == _mot;
+    final style = TextStyle(
+      fontSize: 13.5,
+      height: 1.5,
+      color: context.cl.encreDouce,
+    );
+    return AlertDialog(
+      title: const Text('Supprimer mon compte'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Votre profil, vos documents (CNI, pièces), vos demandes et '
+              'votre conversation seront effacés définitivement.',
+              style: style,
+            ),
+            const SizedBox(height: Espaces.sm),
+            Text(
+              'Vos factures et paiements sont conservés à votre nom, comme '
+              "la loi l'exige pour la comptabilité de l'agence.",
+              style: style,
+            ),
+            const SizedBox(height: Espaces.md),
+            Text('Tapez $_mot pour confirmer.', style: style),
+            const SizedBox(height: Espaces.sm),
+            TextField(
+              controller: _saisie,
+              autocorrect: false,
+              textCapitalization: TextCapitalization.characters,
+              onChanged: (_) => setState(() {}),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Annuler'),
+        ),
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: Palette.erreur),
+          onPressed: pret ? () => Navigator.of(context).pop(true) : null,
+          child: const Text('Supprimer définitivement'),
         ),
       ],
     );

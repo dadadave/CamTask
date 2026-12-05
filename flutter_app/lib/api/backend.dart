@@ -52,6 +52,29 @@ abstract class Backend {
 
   Future<void> deconnexion();
 
+  /// Envoie par email un code de réinitialisation du mot de passe.
+  ///
+  /// Ne dit pas si l'adresse a un compte : sans cela, le formulaire
+  /// servirait à vérifier qui est client de l'agence.
+  Future<void> envoyerCodeReinitialisation(String email);
+
+  /// Vérifie le [code] reçu par email, pose [nouveauMotDePasse], et ouvre
+  /// la session.
+  ///
+  /// Un code plutôt qu'un lien : un lien devrait rouvrir l'application
+  /// depuis la messagerie, ce qui demande des liens profonds sur Android et
+  /// iOS. Le code se recopie, sur n'importe quel appareil.
+  Future<Compte> reinitialiserMotDePasse({
+    required String email,
+    required String code,
+    required String nouveauMotDePasse,
+  });
+
+  /// Supprime définitivement le compte connecté : profil, pièces, dossiers,
+  /// conversation et fichiers. Factures et paiements restent à l'agence,
+  /// au seul nom du client (voir `supabase/schema_suppression_compte.sql`).
+  Future<void> supprimerMonCompte();
+
   /* ---------------------------------------------------------------------- */
   /*  Demandes                                                              */
   /* ---------------------------------------------------------------------- */

@@ -48,6 +48,27 @@ class BackendSupabase implements Backend {
         m.contains('already been registered')) {
       return 'Un compte existe déjà avec cet email. Connectez-vous.';
     }
+    // Avant « password should be », qu'elle contient aussi.
+    if (m.contains('should be different')) {
+      return "Le nouveau mot de passe doit être différent de l'ancien.";
+    }
+    if (m.contains('token has expired') ||
+        m.contains('otp has expired') ||
+        m.contains('invalid otp') ||
+        m.contains('otp_expired')) {
+      return 'Code invalide ou expiré. Demandez-en un nouveau.';
+    }
+    if (m.contains('for security purposes')) {
+      return 'Patientez une minute avant de demander un nouveau code.';
+    }
+    if (m.contains('rate limit')) {
+      return "Trop d'emails envoyés pour le moment. Réessayez dans une heure.";
+    }
+    if (m.contains('compte de l\'équipe') ||
+        m.contains('suppression du compte') ||
+        m.contains('session a expiré')) {
+      return message; // Déjà rédigé en français par la base.
+    }
     if (m.contains('password should be')) {
       return 'Le mot de passe doit contenir au moins 6 caractères.';
     }
@@ -184,6 +205,21 @@ class BackendSupabase implements Backend {
     final user = _client.auth.currentUser;
     if (user == null) _echouer('Votre session a expiré. Reconnectez-vous.');
     return user.id;
+  }
+
+  /// Le nom du client d'une facture ou d'un paiement. Si le compte a été
+  /// supprimé, le profil n'existe plus : on lit le nom recopié à la
+  /// suppression, que la base conserve pour la comptabilité.
+  static String _nomOuArchive(Map<String, dynamic> ligne) {
+    final profil = ligne['profiles'] as Map<String, dynamic>?;
+    if (profil != null) return _nomProfil(profil);
+    final archive = (ligne['client_nom'] as String? ?? '').trim();
+    if (ligne.containsKey('client_nom')) {
+      return archive.isEmpty
+          ? 'Compte supprimé'
+          : '$archive (compte supprimé)';
+    }
+    return _nomProfil(null);
   }
 
   static String _nomProfil(Map<String, dynamic>? profil) {
@@ -374,6 +410,96 @@ class BackendSupabase implements Backend {
 
   @override
   Future<void> deconnexion() => _garder(() => _client.auth.signOut());
+
+  @override
+  Future<void> envoyerCodeReinitialisation(String email) {
+    return _garder(() => _client.auth.resetPasswordForEmail(email));
+  }
+
+  @override
+  Future<Compte> reinitialiserMotDePasse({
+    required String email,
+    required String code,
+    required String nouveauMotDePasse,
+  }) {
+    return _garder(() async {
+      // Le code ouvre une session de récupération ; c'est elle qui autorise
+      // à changer le mot de passe sans connaître l'ancien.
+      final res = await _client.auth.verifyOTP(
+        type: OtpType.recovery,
+        email: email,
+        token: code,
+      );
+      final user = res.user;
+      if (user == null) _echouer('Code invalide ou expiré.');
+      await _client.auth
+          .updateUser(UserAttributes(password: nouveauMotDePasse));
+      return _compteDepuisProfil(user.id, user.email ?? email);
+    });
+  }
+
+  @override
+  Future<void> supprimerMonCompte() {
+    return _garder(() async {
+      final uid = _idUtilisateur();
+
+      // 1. La marque, qui seule autorise l'effacement des fichiers. Refusée
+      //    pour un compte de l'équipe.
+      await _client.rpc('commencer_suppression_compte');
+
+      // 2. Les fichiers, avant le compte : le SQL n'a pas le droit de les
+      //    effacer, et une fois le compte parti plus personne ne le pourrait.
+      final stockage = _client.storage.from(_bucket);
+      final chemins = await _fichiersSous(uid);
+      for (var i = 0; i < chemins.length; i += 100) {
+        final lot = chemins.sublist(i, min(i + 100, chemins.length));
+        await stockage.remove(lot);
+      }
+
+      // 3. Le compte. Profil, dossiers, pièces et messages suivent.
+      await _client.rpc('supprimer_mon_compte');
+
+      // Le jeton local ne désigne plus personne : on l'efface. Le serveur
+      // peut refuser la déconnexion d'un compte disparu, sans conséquence.
+      try {
+        await _client.auth.signOut(scope: SignOutScope.local);
+      } catch (_) {}
+    });
+  }
+
+  /// Tous les fichiers rangés sous `<uid>/`, sur deux niveaux :
+  /// `<uid>/<dossier|compte|chat>/<fichier>`. On liste le Storage plutôt
+  /// que de relire `pieces` et `messages`, pour ne pas oublier un fichier
+  /// déposé dont la ligne n'a jamais été écrite.
+  Future<List<String>> _fichiersSous(String uid) async {
+    final stockage = _client.storage.from(_bucket);
+    const page = 1000;
+
+    Future<List<FileObject>> tout(String dossier) async {
+      final res = <FileObject>[];
+      for (var debut = 0;; debut += page) {
+        final lot = await stockage.list(
+          path: dossier,
+          searchOptions: SearchOptions(limit: page, offset: debut),
+        );
+        res.addAll(lot);
+        if (lot.length < page) return res;
+      }
+    }
+
+    final chemins = <String>[];
+    for (final entree in await tout(uid)) {
+      // Un sous-dossier n'a pas d'identifiant ; un fichier en a un.
+      if (entree.id == null) {
+        for (final f in await tout('$uid/${entree.name}')) {
+          if (f.id != null) chemins.add('$uid/${entree.name}/${f.name}');
+        }
+      } else {
+        chemins.add('$uid/${entree.name}');
+      }
+    }
+    return chemins;
+  }
 
   /* ---------------------------------------------------------------------- */
   /*  Demandes                                                              */
@@ -764,7 +890,7 @@ class BackendSupabase implements Backend {
         date: _dateFr(l['cree_le'] as String?),
         serviceLibelle: l['service_libelle'] as String? ?? '',
         demandeId: l['demande_id'] as String? ?? '',
-        clientNom: _nomProfil(l['profiles'] as Map<String, dynamic>?),
+        clientNom: _nomOuArchive(l),
       );
 
   @override
@@ -797,7 +923,7 @@ class BackendSupabase implements Backend {
       // Pas de filtre : la RLS ne sert la totalite qu'aux agents et admins.
       final lignes = await _client
           .from('factures')
-          .select('$_champsFacture, profiles(nom, prenom)')
+          .select('$_champsFacture, client_nom, profiles(nom, prenom)')
           .order('cree_le', ascending: false);
       return [for (final l in lignes) _facture(l)];
     });
@@ -848,7 +974,7 @@ class BackendSupabase implements Backend {
           // `paiements` pointe deux fois vers `profiles` — par `user_id` et
           // par `statue_par`. PostgREST refuse de deviner : on nomme la
           // contrainte à suivre.
-          .select('$_champsPaiement, '
+          .select('$_champsPaiement, client_nom, '
               'profiles!paiements_user_id_fkey(nom, prenom), '
               'demandes(service_label)')
           .order('cree_le', ascending: false);
@@ -917,7 +1043,6 @@ class BackendSupabase implements Backend {
       'numero_envoyeur, reference, cree_le';
 
   static Paiement _paiement(Map<String, dynamic> l) {
-    final profil = l['profiles'] as Map<String, dynamic>?;
     final demande = l['demandes'] as Map<String, dynamic>?;
     return Paiement(
       id: l['id'] as String? ?? '',
@@ -931,7 +1056,7 @@ class BackendSupabase implements Backend {
       numeroEnvoyeur: l['numero_envoyeur'] as String? ?? '',
       reference: l['reference'] as String? ?? '',
       motif: l['motif'] as String? ?? '',
-      clientNom: _nomProfil(profil),
+      clientNom: _nomOuArchive(l),
       demandeId: l['demande_id'] as String? ?? '',
       serviceLibelle: demande?['service_label'] as String? ?? '',
     );

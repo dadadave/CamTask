@@ -57,6 +57,47 @@ class _BackendFactice implements Backend {
   @override
   Future<void> deconnexion() async => session = null;
 
+  /* -- Mot de passe oublie et suppression -------------------------------- */
+
+  /// Les emails pour lesquels un code a ete demande.
+  final List<String> codesDemandes = [];
+
+  /// Le seul code que ce faux serveur accepte.
+  static const codeValide = '123456';
+
+  String? nouveauMotDePasse;
+
+  @override
+  Future<void> envoyerCodeReinitialisation(String email) async =>
+      codesDemandes.add(email);
+
+  @override
+  Future<Compte> reinitialiserMotDePasse({
+    required String email,
+    required String code,
+    required String nouveauMotDePasse,
+  }) async {
+    if (code != codeValide) {
+      throw const ErreurBackend('Code invalide ou expiré. Demandez-en un nouveau.');
+    }
+    this.nouveauMotDePasse = nouveauMotDePasse;
+    return session = _compteFactice;
+  }
+
+  bool compteSupprime = false;
+
+  @override
+  Future<void> supprimerMonCompte() async {
+    // Comme la base : un compte de l'equipe ne se supprime pas d'ici.
+    final s = session;
+    if (s == null || s.estAgent || s.estAdmin) {
+      throw const ErreurBackend(
+          "Un compte de l'équipe ne se supprime pas depuis l'application.");
+    }
+    compteSupprime = true;
+    session = null;
+  }
+
   /* -- Messagerie ------------------------------------------------------- */
 
   final List<Message> messages = [];
@@ -1330,5 +1371,166 @@ void _testsTheme() {
     expect(etat.themeMode, ThemeMode.dark);
     etat.changerMode(ModeTheme.clair);
     expect(etat.themeMode, ThemeMode.light);
+  });
+
+  /* -- Mot de passe oublie, confidentialite, suppression du compte -------- */
+
+  Future<(AppState, _BackendFactice)> etatAvec(Compte? session) async {
+    SharedPreferences.setMockInitialValues({});
+    final faux = _BackendFactice(session: session);
+    final etat = AppState(backendInjecte: faux, configure: true);
+    await etat.charger();
+    return (etat, faux);
+  }
+
+  /// Ouvre [route] par-dessus l'ecran d'accueil, comme un lien de l'app.
+  Future<void> ouvrir(WidgetTester tester, AppState etat, String route) async {
+    await tester.pumpWidget(MonComptable(etat: etat));
+    await tester.pumpAndSettle();
+    tester.state<NavigatorState>(find.byType(Navigator).first).pushNamed(route);
+    await tester.pumpAndSettle();
+  }
+
+  /// La liste est paresseuse : un element hors champ n'existe pas encore.
+  /// On defile jusqu'a lui avant de le chercher.
+  Future<void> amener(WidgetTester tester, Finder cible) async {
+    if (cible.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(cible, 200,
+          scrollable: find.byType(Scrollable).first);
+    }
+    await tester.ensureVisible(cible);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> toucher(WidgetTester tester, Finder cible) async {
+    await amener(tester, cible);
+    await tester.pumpAndSettle();
+    await tester.tap(cible);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('la connexion propose le mot de passe oublie, email repris',
+      (tester) async {
+    final (etat, faux) = await etatAvec(null);
+    await ouvrir(tester, etat, '/auth');
+
+    await tester.enterText(find.byType(TextField).first, 'judicael@example.cm');
+    await toucher(tester, find.text('Mot de passe oublié ?'));
+    await toucher(tester, find.text('Recevoir un code'));
+
+    expect(faux.codesDemandes, ['judicael@example.cm']);
+    expect(find.text('Code reçu par email'), findsOneWidget);
+  });
+
+  testWidgets('le bon code pose le mot de passe et ouvre la session',
+      (tester) async {
+    final (etat, faux) = await etatAvec(null);
+    await ouvrir(tester, etat, '/mot-de-passe-oublie');
+
+    await tester.enterText(find.byType(TextField).first, 'judicael@example.cm');
+    await toucher(tester, find.text('Recevoir un code'));
+
+    final champs = find.byType(TextField);
+    await tester.enterText(champs.at(0), _BackendFactice.codeValide);
+    await tester.enterText(champs.at(1), 'nouveau-secret');
+    await tester.enterText(champs.at(2), 'nouveau-secret');
+    await toucher(tester, find.text('Changer le mot de passe'));
+
+    expect(faux.nouveauMotDePasse, 'nouveau-secret');
+    expect(etat.connecte, isTrue);
+  });
+
+  testWidgets('un mauvais code est refuse, sans session', (tester) async {
+    final (etat, faux) = await etatAvec(null);
+    await ouvrir(tester, etat, '/mot-de-passe-oublie');
+
+    await tester.enterText(find.byType(TextField).first, 'judicael@example.cm');
+    await toucher(tester, find.text('Recevoir un code'));
+
+    final champs = find.byType(TextField);
+    await tester.enterText(champs.at(0), '000000');
+    await tester.enterText(champs.at(1), 'nouveau-secret');
+    await tester.enterText(champs.at(2), 'nouveau-secret');
+    await toucher(tester, find.text('Changer le mot de passe'));
+
+    expect(find.text('Code invalide ou expiré. Demandez-en un nouveau.'),
+        findsOneWidget);
+    expect(faux.nouveauMotDePasse, isNull);
+    expect(etat.connecte, isFalse);
+  });
+
+  testWidgets('deux mots de passe differents sont refuses avant envoi',
+      (tester) async {
+    final (etat, faux) = await etatAvec(null);
+    await ouvrir(tester, etat, '/mot-de-passe-oublie');
+
+    await tester.enterText(find.byType(TextField).first, 'judicael@example.cm');
+    await toucher(tester, find.text('Recevoir un code'));
+
+    final champs = find.byType(TextField);
+    await tester.enterText(champs.at(0), _BackendFactice.codeValide);
+    await tester.enterText(champs.at(1), 'nouveau-secret');
+    await tester.enterText(champs.at(2), 'autre-chose');
+    await toucher(tester, find.text('Changer le mot de passe'));
+
+    expect(find.text('Les deux mots de passe ne sont pas identiques.'),
+        findsOneWidget);
+    expect(faux.nouveauMotDePasse, isNull);
+  });
+
+  testWidgets('la politique de confidentialite se lit sans compte',
+      (tester) async {
+    final (etat, _) = await etatAvec(null);
+    await ouvrir(tester, etat, '/confidentialite');
+
+    // Les intitules de section s'affichent en capitales.
+    expect(find.text('QUI SOMMES-NOUS'), findsOneWidget);
+    await amener(tester, find.text('SUPPRIMER VOTRE COMPTE'));
+    expect(find.textContaining('Profil → Supprimer mon compte'),
+        findsOneWidget);
+    expect(etat.connecte, isFalse);
+  });
+
+  testWidgets('supprimer le compte exige de taper SUPPRIMER', (tester) async {
+    final (etat, faux) = await etatAvec(_compteFactice);
+    await ouvrir(tester, etat, '/profil');
+
+    await toucher(tester, find.text('Supprimer mon compte'));
+    final bouton = find.widgetWithText(TextButton, 'Supprimer définitivement');
+
+    // Tant que le mot n'est pas tape, le bouton ne fait rien.
+    expect(tester.widget<TextButton>(bouton).onPressed, isNull);
+    await tester.enterText(
+        find.descendant(
+            of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        'supprimer');
+    await tester.pumpAndSettle();
+    await toucher(tester, bouton);
+
+    expect(faux.compteSupprime, isTrue);
+    expect(etat.connecte, isFalse);
+    expect(find.text('Votre compte a été supprimé.'), findsOneWidget);
+  });
+
+  testWidgets('annuler la suppression ne touche a rien', (tester) async {
+    final (etat, faux) = await etatAvec(_compteFactice);
+    await ouvrir(tester, etat, '/profil');
+
+    await toucher(tester, find.text('Supprimer mon compte'));
+    await toucher(tester, find.text('Annuler'));
+
+    expect(faux.compteSupprime, isFalse);
+    expect(etat.connecte, isTrue);
+  });
+
+  testWidgets('un compte de l equipe ne voit pas la suppression',
+      (tester) async {
+    for (final compte in [_compteAgent, _compteAdmin]) {
+      final (etat, _) = await etatAvec(compte);
+      await ouvrir(tester, etat, '/profil');
+      await amener(tester, find.text('Politique de confidentialité'));
+      expect(find.text('Supprimer mon compte'), findsNothing,
+          reason: compte.email);
+    }
   });
 }
